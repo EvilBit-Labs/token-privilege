@@ -452,9 +452,10 @@ specifiers = ["0.25.0"]
 version = "1.0.0"
 backend = "pipx:mdformat"
 specifiers = ["1.0.0"]
+uv = { path = ".mise/locks/pipx-mdformat/1.0.0~f8b13bc2", digest = "sha256:1c4cc3a2b3bdaaf1ed00359249685719f6d2f7c36d49b20a24ee09414ee3a327" }
 
 [tools."pipx:mdformat".options]
-uvx_args = "--with mdformat-gfm --with mdformat-admon --with mdformat-config --with mdformat-footnote --with mdformat-simple-breaks --with mdformat-web --with mdformat-ruff --with mdformat-gfm-alerts --with mdformat-toc --with mdformat-front-matters"
+with = '["mdformat-gfm","mdformat-admon","mdformat-config","mdformat-footnote","mdformat-simple-breaks","mdformat-web","mdformat-ruff","mdformat-gfm-alerts","mdformat-toc","mdformat-front-matters"]'
 
 [[tools."pipx:pre-commit"]]
 version = "4.7.0"

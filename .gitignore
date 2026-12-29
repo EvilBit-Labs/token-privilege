@@ -35,5 +35,3 @@ fuzz/corpus/
 .env*
 !.env.example
 reports/
-
-.mise/locks/
