@@ -80,6 +80,8 @@ Conventional Commits format: `<type>(<scope>): <description>`
 
 Scopes: `lib`, `api`, `error`, `elevation`, `privilege`, `privileges`, `ffi`, `safety`, `security`, `docs`, `book`, `tests`, `ci`, `deps`, `release`
 
+Description: imperative, capitalized, ≤72 chars, no period
+
 Special rules:
 
 - Changes touching `unsafe` MUST use `ffi` or `safety` scope with safety invariant in body
