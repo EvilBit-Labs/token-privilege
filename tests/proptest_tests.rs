@@ -51,11 +51,11 @@ proptest! {
         // On Windows, must be Ok(bool) or an expected error variant
         #[cfg(target_os = "windows")]
         match result {
-            Ok(_)
-            | Err(
-                token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }
-                | token_privilege::TokenPrivilegeError::LookupFailed { .. },
-            ) => {}
+            Err(token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }) => {}
+            other if name.contains('\0') => {
+                prop_assert!(false, "name with NUL must be invalid, got: {other:?}");
+            }
+            Ok(_) | Err(token_privilege::TokenPrivilegeError::LookupFailed { .. }) => {}
             Err(other) => prop_assert!(false, "unexpected error variant: {other}"),
         }
     }
@@ -71,11 +71,11 @@ proptest! {
         // On Windows, must be Ok(bool) or an expected error variant
         #[cfg(target_os = "windows")]
         match result {
-            Ok(_)
-            | Err(
-                token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }
-                | token_privilege::TokenPrivilegeError::LookupFailed { .. },
-            ) => {}
+            Err(token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }) => {}
+            other if name.contains('\0') => {
+                prop_assert!(false, "name with NUL must be invalid, got: {other:?}");
+            }
+            Ok(_) | Err(token_privilege::TokenPrivilegeError::LookupFailed { .. }) => {}
             Err(other) => prop_assert!(false, "unexpected error variant: {other}"),
         }
     }

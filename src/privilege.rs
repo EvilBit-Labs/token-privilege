@@ -29,11 +29,8 @@ pub fn is_privilege_enabled(privilege_name: &str) -> Result<bool, TokenPrivilege
 /// name is invalid.
 pub fn has_privilege(privilege_name: &str) -> Result<bool, TokenPrivilegeError> {
     let token = ffi::open_current_process_token()?;
-    // Validate the privilege name exists before enumerating
-    let _luid = ffi::lookup_privilege_value(privilege_name)?;
-
-    let privileges = ffi::enumerate_token_privileges(&token)?;
-    Ok(privileges.iter().any(|p| p.name == privilege_name))
+    let luid = ffi::lookup_privilege_value(privilege_name)?;
+    ffi::token_has_privilege(&token, luid)
 }
 
 /// Enumerate all privileges on the current process token.

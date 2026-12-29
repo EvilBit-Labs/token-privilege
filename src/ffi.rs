@@ -99,6 +99,14 @@ pub fn query_elevation(token: &OwnedHandle) -> Result<bool, TokenPrivilegeError>
 
 /// Look up a privilege LUID by name.
 pub fn lookup_privilege_value(name: &str) -> Result<LUID, TokenPrivilegeError> {
+    // The wide string ends at the first NUL, so a name containing one would
+    // silently resolve as its prefix.
+    if name.contains('\0') {
+        return Err(TokenPrivilegeError::InvalidPrivilegeName {
+            name: name.to_owned(),
+        });
+    }
+
     let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut luid = LUID::default();
 
@@ -247,6 +255,14 @@ fn token_privilege_entries(
     Ok(entries)
 }
 
+/// Check whether the token holds the privilege identified by `luid`,
+/// regardless of whether it is enabled.
+pub fn token_has_privilege(token: &OwnedHandle, luid: LUID) -> Result<bool, TokenPrivilegeError> {
+    Ok(token_privilege_entries(token)?
+        .iter()
+        .any(|entry| entry.Luid == luid))
+}
+
 /// Enumerate all privileges on the token.
 pub fn enumerate_token_privileges(
     token: &OwnedHandle,
@@ -343,6 +359,18 @@ mod tests {
     }
 
     #[test]
+    fn lookup_rejects_embedded_nul() {
+        let result = lookup_privilege_value("SeChangeNotifyPrivilege\0junk");
+        assert!(
+            matches!(
+                result,
+                Err(TokenPrivilegeError::InvalidPrivilegeName { .. })
+            ),
+            "name with NUL should be rejected, got: {result:?}"
+        );
+    }
+
+    #[test]
     fn check_change_notify_enabled() {
         let token = open_current_process_token();
         assert!(token.is_ok(), "should open current process token");
@@ -354,6 +382,20 @@ mod tests {
             assert!(
                 matches!(result, Ok(true)),
                 "SeChangeNotifyPrivilege should be enabled"
+            );
+        }
+    }
+
+    #[test]
+    fn token_holds_change_notify_luid() {
+        let token = open_current_process_token();
+        let luid = lookup_privilege_value("SeChangeNotifyPrivilege");
+        assert!(token.is_ok(), "should open current process token");
+        assert!(luid.is_ok(), "SeChangeNotifyPrivilege should exist");
+        if let (Ok(tok), Ok(l)) = (token, luid) {
+            assert!(
+                matches!(token_has_privilege(&tok, l), Ok(true)),
+                "token should hold SeChangeNotifyPrivilege"
             );
         }
     }
