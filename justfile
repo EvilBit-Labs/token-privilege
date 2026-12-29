@@ -34,7 +34,7 @@ setup:
 [group('setup')]
 update-deps:
     mise upgrade --bump --local --minimum-release-age 2d
-    {{ mise_exec }} cargo update --workspace
+    {{ mise_exec }} cargo update
     {{ mise_exec }} pre-commit autoupdate
 
 # =============================================================================
