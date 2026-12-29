@@ -95,7 +95,7 @@ unsafe {
 
 ---
 
-### `enumerate_token_privileges` -- `GetTokenInformation` (size query)
+### `token_privilege_entries` -- `GetTokenInformation` (size query)
 
 ```rust,ignore
 // SAFETY: First call with null buffer to query the required size.
@@ -109,7 +109,7 @@ let size_result = unsafe {
 
 ---
 
-### `enumerate_token_privileges` -- `GetTokenInformation` (data query)
+### `token_privilege_entries` -- `GetTokenInformation` (data query)
 
 ```rust,ignore
 // SAFETY: We pass a buffer of exactly `return_length` bytes as reported
@@ -125,33 +125,40 @@ unsafe {
 }
 ```
 
-**Invariant:** The buffer is a `Vec<u64>` heap-allocated with at least `return_length` bytes (using `div_ceil` to round up to whole `u64` elements). The `Vec<u64>` guarantees 8-byte alignment, which satisfies `TOKEN_PRIVILEGES` alignment requirements on all Windows platforms. The token handle has not been invalidated between calls.
+**Invariant:** The buffer is a `Vec<u64>` heap-allocated with at least `return_length` bytes (using `div_ceil` to round up to whole `u64` elements). The `Vec<u64>` is 8-byte aligned, which exceeds the 4-byte alignment `TOKEN_PRIVILEGES` requires. The token handle has not been invalidated between calls.
 
 ---
 
-### `enumerate_token_privileges` -- `TOKEN_PRIVILEGES` pointer cast
+### `token_privilege_entries` -- reading `PrivilegeCount`
 
 ```rust,ignore
-// SAFETY: The buffer was successfully filled with a TOKEN_PRIVILEGES struct.
-// We read PrivilegeCount and then iterate over that many LUID_AND_ATTRIBUTES.
-let token_privileges = unsafe { &*(buffer.as_ptr().cast::<TOKEN_PRIVILEGES>()) };
+let header = buffer.as_ptr().cast::<TOKEN_PRIVILEGES>();
+
+// SAFETY: `header` points at the start of `buffer`, which is aligned for
+// TOKEN_PRIVILEGES and at least `ENTRIES_OFFSET` bytes long (checked
+// above), so the count field is in bounds and was written by Windows.
+let raw_count = unsafe { (*header).PrivilegeCount };
 ```
 
-**Invariant:** `GetTokenInformation` succeeded, guaranteeing the buffer contains a valid `TOKEN_PRIVILEGES` structure. The buffer is a `Vec<u64>`, providing 8-byte alignment which exceeds the alignment requirement of `TOKEN_PRIVILEGES` (align 4 on 32-bit, align 8 on 64-bit Windows).
+**Invariant:** `GetTokenInformation` succeeded, so the buffer starts with a `TOKEN_PRIVILEGES` header. The reported length was checked to cover the header before the buffer was allocated. The count is read through the raw buffer pointer; no reference to the one-entry header struct is created.
 
 ---
 
-### `enumerate_token_privileges` -- `slice::from_raw_parts`
+### `token_privilege_entries` -- `slice::from_raw_parts`
 
 ```rust,ignore
-// SAFETY: The privileges array in TOKEN_PRIVILEGES is a variable-length
-// array. We access `count` elements, which is what Windows wrote.
-let privileges_slice = unsafe {
-    std::slice::from_raw_parts(token_privileges.Privileges.as_ptr(), count)
+// SAFETY: The entry pointer is derived from the raw buffer pointer, never
+// from a reference to the one-entry header struct, so it may address the
+// whole allocation. `count` entries end within `byte_len` (checked above),
+// and Windows initialized them. The entries are copied out before `buffer`
+// is dropped.
+let entries = unsafe {
+    let first = (&raw const (*header).Privileges).cast::<LUID_AND_ATTRIBUTES>();
+    std::slice::from_raw_parts(first, count).to_vec()
 };
 ```
 
-**Invariant:** `count` is read from `PrivilegeCount`, which was written by Windows. The pointer comes from the `Privileges` field of the successfully populated `TOKEN_PRIVILEGES`. The buffer is large enough because its size was determined by the Windows API itself.
+**Invariant:** The entry pointer keeps the provenance of the whole buffer, so reading past the first entry stays inside the allocation it was derived from. Before the slice is built, the code checks with overflow-checked arithmetic that `count` entries end at or before the length Windows reported; a count that does not fit returns `QueryFailed`. The slice is copied into an owned `Vec` and does not outlive the buffer.
 
 ---
 
