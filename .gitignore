@@ -35,3 +35,5 @@ fuzz/corpus/
 .env*
 !.env.example
 reports/
+# Local agent state (retro ledger)
+.context/compound-engineering/
