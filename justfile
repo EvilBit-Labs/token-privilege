@@ -22,9 +22,20 @@ default:
 # SETUP AND INITIALIZATION
 # =============================================================================
 
-# Development setup - mise handles all tool installation via mise.toml
+# Development setup. mise installs every tool from mise.toml, including the
+# Rust toolchain + components, all cargo subcommands, the mdbook plugins,
+# and mdformat -- so there are no separate per-tool install recipes.
+[group('setup')]
 setup:
+    mise trust
     mise install
+
+# Update dependencies
+[group('setup')]
+update-deps:
+    mise upgrade --bump --local --minimum-release-age 2d
+    {{ mise_exec }} cargo update --workspace
+    {{ mise_exec }} pre-commit autoupdate
 
 # =============================================================================
 # FORMATTING AND LINTING
