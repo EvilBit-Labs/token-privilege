@@ -21,7 +21,7 @@ flowchart TD
 
 ### `lib.rs` -- Public API
 
-The crate root declares modules, re-exports public types, and provides the top-level function signatures. On Windows, each function delegates to the corresponding domain module. On non-Windows, each function is a `const fn` stub returning `Err(TokenPrivilegeError::UnsupportedPlatform)`.
+The crate root declares modules, re-exports public types, and provides the top-level function signatures. On Windows, each function is re-exported from the corresponding domain module. On non-Windows, each function is a `const fn` stub returning `Err(TokenPrivilegeError::UnsupportedPlatform)`.
 
 Public exports:
 
@@ -42,7 +42,7 @@ Contains the Windows-specific implementation of `is_elevated()`. Calls into `ffi
 Contains the Windows-specific implementations of:
 
 - `is_privilege_enabled()` -- opens the token, looks up the privilege LUID, and checks if it is enabled via `PrivilegeCheck`.
-- `has_privilege()` -- enumerates all token privileges and checks whether the named privilege appears in the list.
+- `has_privilege()` -- opens the token, looks up the privilege LUID, and checks whether the token holds that LUID. Names match without regard to case, as they do in Windows.
 - `enumerate_privileges()` -- opens the token and enumerates all privileges with their status flags.
 
 ### `ffi.rs` -- FFI Boundary
@@ -55,6 +55,7 @@ The **only** module containing `unsafe` code. All Win32 API calls are wrapped in
 | `query_elevation()`            | `GetTokenInformation`   | Query token elevation status.     |
 | `lookup_privilege_value()`     | `LookupPrivilegeValueW` | Resolve a privilege name to LUID. |
 | `check_privilege_enabled()`    | `PrivilegeCheck`        | Check if a privilege is enabled.  |
+| `token_has_privilege()`        | `GetTokenInformation`   | Check if the token holds a LUID.  |
 | `enumerate_token_privileges()` | `GetTokenInformation`   | List all token privileges.        |
 | `lookup_privilege_name()`      | `LookupPrivilegeNameW`  | Resolve a LUID to a name.         |
 
@@ -66,7 +67,7 @@ Defines `TokenPrivilegeError`, a `#[non_exhaustive]` enum built with `thiserror`
 
 A typical call to `is_privilege_enabled("SeDebugPrivilege")` follows this path:
 
-1. `lib.rs` dispatches to `privilege::is_privilege_enabled()`.
+1. `lib.rs` re-exports `privilege::is_privilege_enabled()`, so the call lands there directly.
 2. `privilege.rs` calls `ffi::open_current_process_token()` to get an `OwnedHandle`.
 3. `privilege.rs` calls `ffi::lookup_privilege_value("SeDebugPrivilege")` to resolve the name to a `LUID`.
 4. `privilege.rs` calls `ffi::check_privilege_enabled(&token, luid)` to perform the actual privilege check.

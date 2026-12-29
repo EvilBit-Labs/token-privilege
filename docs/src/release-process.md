@@ -71,7 +71,7 @@ The `release-plz-pr` job analyzes commits since the last release, determines the
 
 The `release-plz-release` job detects when the version in `Cargo.toml` has been bumped and:
 
-- Creates a GitHub release with the changelog
+- Creates the git tag (GitHub releases are not created automatically)
 - Publishes the crate to [crates.io](https://crates.io/crates/token-privilege)
 
 ## CI Pipeline
