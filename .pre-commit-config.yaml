@@ -97,6 +97,6 @@ repos:
       - id: mise-lock-check
         name: mise-lock-check
         entry: python .pre-commit-hooks/mise-lock-check.py
-        language: system
+        language: python
         pass_filenames: false
         files: ^mise\.toml$
