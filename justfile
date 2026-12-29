@@ -96,10 +96,6 @@ check: pre-commit-run lint
 pre-commit-run:
     @{{ mise_exec }} pre-commit run -a
 
-# Format a single file (for pre-commit hooks)
-format-files +FILES:
-    @{{ mise_exec }} prettier --write --config .prettierrc.json {{ FILES }}
-
 # =============================================================================
 # BUILDING AND TESTING
 # =============================================================================
@@ -111,9 +107,6 @@ build-release:
     @{{ mise_exec }} cargo build --workspace --release
 
 test:
-    @{{ mise_exec }} cargo nextest run --workspace --no-capture
-
-test-ci:
     @{{ mise_exec }} cargo nextest run --workspace --no-capture
 
 # Run all tests including ignored/slow tests across workspace
@@ -180,7 +173,7 @@ coverage-summary:
     $env:RUSTFLAGS = "--cfg coverage"; {{ mise_exec }} cargo llvm-cov --workspace
 
 # Full local CI parity check
-ci-check: pre-commit-run fmt-check lint-rust lint-rust-min test-ci build-release audit coverage-check docs-check
+ci-check: pre-commit-run fmt-check lint-rust lint-rust-min test build-release audit coverage-check docs-check
 
 # =============================================================================
 # DOCUMENTATION
@@ -271,22 +264,3 @@ changelog-version version:
 [group('docs')]
 changelog-unreleased:
     @{{ mise_exec }} git-cliff --unreleased --output CHANGELOG.md
-
-# =============================================================================
-# RELEASE MANAGEMENT
-# =============================================================================
-
-release:
-    @{{ mise_exec }} cargo release
-
-release-dry-run:
-    @{{ mise_exec }} cargo release --dry-run
-
-release-patch:
-    @{{ mise_exec }} cargo release patch
-
-release-minor:
-    @{{ mise_exec }} cargo release minor
-
-release-major:
-    @{{ mise_exec }} cargo release major
