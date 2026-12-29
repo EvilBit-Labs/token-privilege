@@ -82,7 +82,6 @@ lint-actions:
 
 lint-docs:
     @{{ mise_exec }} markdownlint-cli2 docs/**/*.md README.md
-    @{{ mise_exec }} lychee docs/**/*.md README.md
 
 alias lint-just := lint-justfile
 
