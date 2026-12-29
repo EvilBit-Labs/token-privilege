@@ -129,36 +129,38 @@ unsafe {
 
 ---
 
-### `token_privilege_entries` -- reading `PrivilegeCount`
+### `privilege_entries_from_buffer` -- reading `PrivilegeCount`
 
 ```rust,ignore
 let header = buffer.as_ptr().cast::<TOKEN_PRIVILEGES>();
 
 // SAFETY: `header` points at the start of `buffer`, which is aligned for
-// TOKEN_PRIVILEGES and at least `ENTRIES_OFFSET` bytes long (checked
-// above), so the count field is in bounds and was written by Windows.
+// TOKEN_PRIVILEGES (compile-time assertion above) and at least
+// `ENTRIES_OFFSET` bytes long (checked above), so the count field is in
+// bounds of initialized memory.
 let raw_count = unsafe { (*header).PrivilegeCount };
 ```
 
-**Invariant:** `GetTokenInformation` succeeded, so the buffer starts with a `TOKEN_PRIVILEGES` header. The reported length was checked to cover the header before the buffer was allocated. The count is read through the raw buffer pointer; no reference to the one-entry header struct is created.
+**Invariant:** The function first checks that the stated length covers the `TOKEN_PRIVILEGES` header and does not exceed the buffer. A compile-time assertion guarantees a `u64` buffer is aligned for `TOKEN_PRIVILEGES`. The count is read through the raw buffer pointer; no reference to the one-entry header struct is created.
 
 ---
 
-### `token_privilege_entries` -- `slice::from_raw_parts`
+### `privilege_entries_from_buffer` -- `slice::from_raw_parts`
 
 ```rust,ignore
 // SAFETY: The entry pointer is derived from the raw buffer pointer, never
 // from a reference to the one-entry header struct, so it may address the
-// whole allocation. `count` entries end within `byte_len` (checked above),
-// and Windows initialized them. The entries are copied out before `buffer`
-// is dropped.
+// whole slice. `count` entries end within `byte_len`, which is within the
+// slice (both checked above). The slice is initialized `u64`s and every
+// bit pattern is a valid `LUID_AND_ATTRIBUTES`. The entries are copied out
+// before the borrow of `buffer` ends.
 let entries = unsafe {
     let first = (&raw const (*header).Privileges).cast::<LUID_AND_ATTRIBUTES>();
     std::slice::from_raw_parts(first, count).to_vec()
 };
 ```
 
-**Invariant:** The entry pointer keeps the provenance of the whole buffer, so reading past the first entry stays inside the allocation it was derived from. Before the slice is built, the code checks with overflow-checked arithmetic that `count` entries end at or before the length Windows reported; a count that does not fit returns `QueryFailed`. The slice is copied into an owned `Vec` and does not outlive the buffer.
+**Invariant:** The entry pointer keeps the provenance of the whole buffer, so reading past the first entry stays inside the slice it was derived from. Before the slice is built, the code checks with overflow-checked arithmetic that `count` entries end at or before the stated length; a count that does not fit returns `QueryFailed`. The function is sound for any buffer contents, which lets unit tests feed it crafted buffers. The entries are copied into an owned `Vec` and do not outlive the buffer.
 
 ---
 

@@ -32,6 +32,12 @@ const _: () = assert!(
     "TOKEN_ELEVATION size must fit in u32"
 );
 
+// Compile-time guarantee that a `Vec<u64>` buffer is aligned for `TOKEN_PRIVILEGES`.
+const _: () = assert!(
+    align_of::<TOKEN_PRIVILEGES>() <= align_of::<u64>(),
+    "u64 buffer must satisfy TOKEN_PRIVILEGES alignment"
+);
+
 /// RAII wrapper for Win32 `HANDLE` that calls `CloseHandle` on drop.
 pub struct OwnedHandle(HANDLE);
 
@@ -164,9 +170,6 @@ pub fn check_privilege_enabled(
 fn token_privilege_entries(
     token: &OwnedHandle,
 ) -> Result<Vec<LUID_AND_ATTRIBUTES>, TokenPrivilegeError> {
-    /// Byte offset of the variable-length entry array inside `TOKEN_PRIVILEGES`.
-    const ENTRIES_OFFSET: usize = std::mem::offset_of!(TOKEN_PRIVILEGES, Privileges);
-
     // First call to get required buffer size
     let mut return_length = 0_u32;
 
@@ -199,14 +202,6 @@ fn token_privilege_entries(
 
     #[allow(clippy::as_conversions)] // u32 -> usize safe on all Windows platforms
     let byte_len = return_length as usize;
-    if byte_len < ENTRIES_OFFSET {
-        return Err(TokenPrivilegeError::QueryFailed(io::Error::other(
-            "GetTokenInformation reported a length shorter than TOKEN_PRIVILEGES",
-        )));
-    }
-
-    // Vec<u64> gives 8-byte alignment, which exceeds the 4-byte alignment
-    // TOKEN_PRIVILEGES requires.
     let mut buffer = vec![0_u64; byte_len.div_ceil(size_of::<u64>())];
 
     // SAFETY: We pass a buffer of at least `return_length` bytes as reported
@@ -223,11 +218,30 @@ fn token_privilege_entries(
         .map_err(|e| TokenPrivilegeError::QueryFailed(io::Error::from(e)))?;
     }
 
+    privilege_entries_from_buffer(&buffer, byte_len)
+}
+
+/// Copy the privilege entries out of a buffer holding `byte_len` bytes of
+/// `TOKEN_PRIVILEGES` data, refusing a count that does not fit in it.
+fn privilege_entries_from_buffer(
+    buffer: &[u64],
+    byte_len: usize,
+) -> Result<Vec<LUID_AND_ATTRIBUTES>, TokenPrivilegeError> {
+    /// Byte offset of the variable-length entry array inside `TOKEN_PRIVILEGES`.
+    const ENTRIES_OFFSET: usize = std::mem::offset_of!(TOKEN_PRIVILEGES, Privileges);
+
+    if byte_len < ENTRIES_OFFSET || byte_len > size_of_val(buffer) {
+        return Err(TokenPrivilegeError::QueryFailed(io::Error::other(
+            "TOKEN_PRIVILEGES length does not match the returned buffer",
+        )));
+    }
+
     let header = buffer.as_ptr().cast::<TOKEN_PRIVILEGES>();
 
     // SAFETY: `header` points at the start of `buffer`, which is aligned for
-    // TOKEN_PRIVILEGES and at least `ENTRIES_OFFSET` bytes long (checked
-    // above), so the count field is in bounds and was written by Windows.
+    // TOKEN_PRIVILEGES (compile-time assertion above) and at least
+    // `ENTRIES_OFFSET` bytes long (checked above), so the count field is in
+    // bounds of initialized memory.
     let raw_count = unsafe { (*header).PrivilegeCount };
     #[allow(clippy::as_conversions)] // u32 -> usize safe on all Windows platforms
     let count = raw_count as usize;
@@ -244,9 +258,10 @@ fn token_privilege_entries(
 
     // SAFETY: The entry pointer is derived from the raw buffer pointer, never
     // from a reference to the one-entry header struct, so it may address the
-    // whole allocation. `count` entries end within `byte_len` (checked above),
-    // and Windows initialized them. The entries are copied out before `buffer`
-    // is dropped.
+    // whole slice. `count` entries end within `byte_len`, which is within the
+    // slice (both checked above). The slice is initialized `u64`s and every
+    // bit pattern is a valid `LUID_AND_ATTRIBUTES`. The entries are copied out
+    // before the borrow of `buffer` ends.
     let entries = unsafe {
         let first = (&raw const (*header).Privileges).cast::<LUID_AND_ATTRIBUTES>();
         std::slice::from_raw_parts(first, count).to_vec()
@@ -396,6 +411,51 @@ mod tests {
             assert!(
                 matches!(token_has_privilege(&tok, l), Ok(true)),
                 "token should hold SeChangeNotifyPrivilege"
+            );
+        }
+    }
+
+    #[test]
+    fn token_does_not_hold_unknown_luid() {
+        let token = open_current_process_token();
+        assert!(token.is_ok(), "should open current process token");
+        if let Ok(tok) = token {
+            let unknown = LUID {
+                LowPart: u32::MAX,
+                HighPart: i32::MAX,
+            };
+            assert!(
+                matches!(token_has_privilege(&tok, unknown), Ok(false)),
+                "no privilege has the all-ones LUID"
+            );
+        }
+    }
+
+    /// `TOKEN_PRIVILEGES` bytes: a `u32` count, then 12-byte entries. The count
+    /// sits in the low half of the first `u64` (Windows is little-endian) and
+    /// the first entry's `LowPart` in the high half.
+    fn privileges_buffer(count: u32, first_low_part: u32) -> Vec<u64> {
+        vec![u64::from(first_low_part) << 32 | u64::from(count), 0, 0, 0]
+    }
+
+    #[test]
+    fn entries_read_when_count_fits_exactly() {
+        // 4-byte count + 2 entries of 12 bytes = 28 bytes.
+        let result = privilege_entries_from_buffer(&privileges_buffer(2, 7), 28);
+        assert!(result.is_ok(), "two entries fit in 28 bytes: {result:?}");
+        if let Ok(entries) = result {
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries.first().map(|e| e.Luid.LowPart), Some(7));
+        }
+    }
+
+    #[test]
+    fn entries_rejected_when_count_exceeds_length() {
+        for (count, byte_len) in [(3, 28), (u32::MAX, 28), (1, 15), (0, 3), (1, 40)] {
+            let result = privilege_entries_from_buffer(&privileges_buffer(count, 0), byte_len);
+            assert!(
+                matches!(result, Err(TokenPrivilegeError::QueryFailed(_))),
+                "count {count} in {byte_len} bytes should be rejected, got: {result:?}"
             );
         }
     }
