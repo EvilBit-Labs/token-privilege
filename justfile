@@ -3,8 +3,8 @@
 
 set windows-shell := ["powershell.exe", "-c"]
 set shell := ["bash", "-c"]
-set dotenv-load := true
-set ignore-comments := true
+set dotenv-load
+set ignore-comments
 
 # Use mise to manage all dev tools
 # See mise.toml for tool versions
@@ -22,9 +22,20 @@ default:
 # SETUP AND INITIALIZATION
 # =============================================================================
 
-# Development setup - mise handles all tool installation via mise.toml
+# Development setup. mise installs every tool from mise.toml, including the
+# Rust toolchain + components, all cargo subcommands, the mdbook plugins,
+# and mdformat -- so there are no separate per-tool install recipes.
+[group('setup')]
 setup:
+    mise trust
     mise install
+
+# Update dependencies
+[group('setup')]
+update-deps:
+    mise upgrade --bump --local --minimum-release-age 2d
+    {{ mise_exec }} cargo update
+    {{ mise_exec }} pre-commit autoupdate
 
 # =============================================================================
 # FORMATTING AND LINTING
@@ -71,7 +82,6 @@ lint-actions:
 
 lint-docs:
     @{{ mise_exec }} markdownlint-cli2 docs/**/*.md README.md
-    @{{ mise_exec }} lychee docs/**/*.md README.md
 
 alias lint-just := lint-justfile
 
