@@ -128,7 +128,7 @@ zero_sized_map_values         = "warn"
 
 # Proper, but pedantic
 cargo_common_metadata    = "warn"
-multiple_crate_versions  = "warn"
+multiple_crate_versions  = "allow" # transitive duplicates (e.g. syn 2 and 3) are outside this crate's control
 missing_errors_doc       = "warn"
 missing_panics_doc       = "deny"
 must_use_candidate       = "warn"
