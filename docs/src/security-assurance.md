@@ -92,7 +92,7 @@ just deny
 
 The crate has a single runtime dependency: `thiserror` for error derivation. The `windows` crate is only pulled in on Windows targets via `[target.'cfg(windows)'.dependencies]`.
 
-Dev dependencies (`proptest`, `tempfile`) are not included in production builds.
+The dev dependency (`proptest`) is not included in production builds.
 
 ## Test Coverage
 

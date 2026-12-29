@@ -93,7 +93,7 @@ Special rules:
 - Non-Windows stub tests verify `Err(UnsupportedPlatform)` on all platforms
 - `SeChangeNotifyPrivilege` is the reliable test privilege (enabled on all Windows processes by default)
 - Coverage target: 85% line coverage (enforced by `just coverage-check`)
-- Dev dependencies: `proptest` for property-based testing, `tempfile`
+- Dev dependencies: `proptest` for property-based testing
 
 ## CI
 

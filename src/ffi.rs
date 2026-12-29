@@ -32,6 +32,12 @@ const _: () = assert!(
     "TOKEN_ELEVATION size must fit in u32"
 );
 
+// Compile-time guarantee that a `Vec<u64>` buffer is aligned for `TOKEN_PRIVILEGES`.
+const _: () = assert!(
+    align_of::<TOKEN_PRIVILEGES>() <= align_of::<u64>(),
+    "u64 buffer must satisfy TOKEN_PRIVILEGES alignment"
+);
+
 /// RAII wrapper for Win32 `HANDLE` that calls `CloseHandle` on drop.
 pub struct OwnedHandle(HANDLE);
 
@@ -99,6 +105,14 @@ pub fn query_elevation(token: &OwnedHandle) -> Result<bool, TokenPrivilegeError>
 
 /// Look up a privilege LUID by name.
 pub fn lookup_privilege_value(name: &str) -> Result<LUID, TokenPrivilegeError> {
+    // The wide string ends at the first NUL, so a name containing one would
+    // silently resolve as its prefix.
+    if name.contains('\0') {
+        return Err(TokenPrivilegeError::InvalidPrivilegeName {
+            name: name.to_owned(),
+        });
+    }
+
     let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut luid = LUID::default();
 
@@ -152,10 +166,10 @@ pub fn check_privilege_enabled(
     Ok(result.as_bool())
 }
 
-/// Enumerate all privileges on the token.
-pub fn enumerate_token_privileges(
+/// Read the raw privilege entries (LUID and attributes) from the token.
+fn token_privilege_entries(
     token: &OwnedHandle,
-) -> Result<Vec<PrivilegeInfo>, TokenPrivilegeError> {
+) -> Result<Vec<LUID_AND_ATTRIBUTES>, TokenPrivilegeError> {
     // First call to get required buffer size
     let mut return_length = 0_u32;
 
@@ -185,19 +199,10 @@ pub fn enumerate_token_privileges(
             return Err(TokenPrivilegeError::QueryFailed(io::Error::from(e)));
         }
     }
-    if return_length == 0 {
-        return Err(TokenPrivilegeError::QueryFailed(io::Error::other(
-            "GetTokenInformation returned zero required length",
-        )));
-    }
 
-    // Allocate with proper alignment for TOKEN_PRIVILEGES.
-    // We use Vec<u64> to guarantee at least 8-byte alignment, which satisfies
-    // TOKEN_PRIVILEGES alignment requirements on all Windows platforms.
     #[allow(clippy::as_conversions)] // u32 -> usize safe on all Windows platforms
     let byte_len = return_length as usize;
-    let u64_len = byte_len.div_ceil(size_of::<u64>());
-    let mut buffer = vec![0_u64; u64_len];
+    let mut buffer = vec![0_u64; byte_len.div_ceil(size_of::<u64>())];
 
     // SAFETY: We pass a buffer of at least `return_length` bytes as reported
     // by the previous call. `GetTokenInformation` will write TOKEN_PRIVILEGES
@@ -213,33 +218,81 @@ pub fn enumerate_token_privileges(
         .map_err(|e| TokenPrivilegeError::QueryFailed(io::Error::from(e)))?;
     }
 
-    // SAFETY: Buffer was filled by GetTokenInformation with TOKEN_PRIVILEGES data.
-    // The cast is safe because Vec<u64> guarantees 8-byte alignment, which
-    // satisfies TOKEN_PRIVILEGES alignment requirements (align 4 on 32-bit,
-    // align 8 on 64-bit Windows).
-    let token_privileges = unsafe { &*(buffer.as_ptr().cast::<TOKEN_PRIVILEGES>()) };
-    #[allow(clippy::as_conversions)] // u32 -> usize safe on all Windows platforms
-    let count = token_privileges.PrivilegeCount as usize;
+    privilege_entries_from_buffer(&buffer, byte_len)
+}
 
-    // SAFETY: The privileges array in TOKEN_PRIVILEGES is a variable-length
-    // array. We access `count` elements, which is what Windows wrote.
-    let privileges_slice =
-        unsafe { std::slice::from_raw_parts(token_privileges.Privileges.as_ptr(), count) };
+/// Copy the privilege entries out of a buffer holding `byte_len` bytes of
+/// `TOKEN_PRIVILEGES` data, refusing a count that does not fit in it.
+fn privilege_entries_from_buffer(
+    buffer: &[u64],
+    byte_len: usize,
+) -> Result<Vec<LUID_AND_ATTRIBUTES>, TokenPrivilegeError> {
+    /// Byte offset of the variable-length entry array inside `TOKEN_PRIVILEGES`.
+    const ENTRIES_OFFSET: usize = std::mem::offset_of!(TOKEN_PRIVILEGES, Privileges);
 
-    let mut result = Vec::with_capacity(count);
-    for attr in privileges_slice {
-        let name = lookup_privilege_name(attr.Luid)?;
-        let attributes = attr.Attributes;
-
-        result.push(PrivilegeInfo {
-            name,
-            enabled: (attributes & SE_PRIVILEGE_ENABLED).0 != 0,
-            enabled_by_default: (attributes & SE_PRIVILEGE_ENABLED_BY_DEFAULT).0 != 0,
-            removed: (attributes & SE_PRIVILEGE_REMOVED).0 != 0,
-        });
+    if byte_len < ENTRIES_OFFSET || byte_len > size_of_val(buffer) {
+        return Err(TokenPrivilegeError::QueryFailed(io::Error::other(
+            "TOKEN_PRIVILEGES length does not match the returned buffer",
+        )));
     }
 
-    Ok(result)
+    let header = buffer.as_ptr().cast::<TOKEN_PRIVILEGES>();
+
+    // SAFETY: `header` points at the start of `buffer`, which is aligned for
+    // TOKEN_PRIVILEGES (compile-time assertion above) and at least
+    // `ENTRIES_OFFSET` bytes long (checked above), so the count field is in
+    // bounds of initialized memory.
+    let raw_count = unsafe { (*header).PrivilegeCount };
+    #[allow(clippy::as_conversions)] // u32 -> usize safe on all Windows platforms
+    let count = raw_count as usize;
+
+    let fits = count
+        .checked_mul(size_of::<LUID_AND_ATTRIBUTES>())
+        .and_then(|entries_len| entries_len.checked_add(ENTRIES_OFFSET))
+        .is_some_and(|end| end <= byte_len);
+    if !fits {
+        return Err(TokenPrivilegeError::QueryFailed(io::Error::other(
+            "TOKEN_PRIVILEGES count exceeds the returned buffer",
+        )));
+    }
+
+    // SAFETY: The entry pointer is derived from the raw buffer pointer, never
+    // from a reference to the one-entry header struct, so it may address the
+    // whole slice. `count` entries end within `byte_len`, which is within the
+    // slice (both checked above). The slice is initialized `u64`s and every
+    // bit pattern is a valid `LUID_AND_ATTRIBUTES`. The entries are copied out
+    // before the borrow of `buffer` ends.
+    let entries = unsafe {
+        let first = (&raw const (*header).Privileges).cast::<LUID_AND_ATTRIBUTES>();
+        std::slice::from_raw_parts(first, count).to_vec()
+    };
+
+    Ok(entries)
+}
+
+/// Check whether the token holds the privilege identified by `luid`,
+/// regardless of whether it is enabled.
+pub fn token_has_privilege(token: &OwnedHandle, luid: LUID) -> Result<bool, TokenPrivilegeError> {
+    Ok(token_privilege_entries(token)?
+        .iter()
+        .any(|entry| entry.Luid == luid))
+}
+
+/// Enumerate all privileges on the token.
+pub fn enumerate_token_privileges(
+    token: &OwnedHandle,
+) -> Result<Vec<PrivilegeInfo>, TokenPrivilegeError> {
+    token_privilege_entries(token)?
+        .into_iter()
+        .map(|entry| {
+            Ok(PrivilegeInfo {
+                name: lookup_privilege_name(entry.Luid)?,
+                enabled: (entry.Attributes & SE_PRIVILEGE_ENABLED).0 != 0,
+                enabled_by_default: (entry.Attributes & SE_PRIVILEGE_ENABLED_BY_DEFAULT).0 != 0,
+                removed: (entry.Attributes & SE_PRIVILEGE_REMOVED).0 != 0,
+            })
+        })
+        .collect()
 }
 
 /// Look up the name of a privilege by its LUID.
@@ -321,6 +374,18 @@ mod tests {
     }
 
     #[test]
+    fn lookup_rejects_embedded_nul() {
+        let result = lookup_privilege_value("SeChangeNotifyPrivilege\0junk");
+        assert!(
+            matches!(
+                result,
+                Err(TokenPrivilegeError::InvalidPrivilegeName { .. })
+            ),
+            "name with NUL should be rejected, got: {result:?}"
+        );
+    }
+
+    #[test]
     fn check_change_notify_enabled() {
         let token = open_current_process_token();
         assert!(token.is_ok(), "should open current process token");
@@ -332,6 +397,65 @@ mod tests {
             assert!(
                 matches!(result, Ok(true)),
                 "SeChangeNotifyPrivilege should be enabled"
+            );
+        }
+    }
+
+    #[test]
+    fn token_holds_change_notify_luid() {
+        let token = open_current_process_token();
+        let luid = lookup_privilege_value("SeChangeNotifyPrivilege");
+        assert!(token.is_ok(), "should open current process token");
+        assert!(luid.is_ok(), "SeChangeNotifyPrivilege should exist");
+        if let (Ok(tok), Ok(l)) = (token, luid) {
+            assert!(
+                matches!(token_has_privilege(&tok, l), Ok(true)),
+                "token should hold SeChangeNotifyPrivilege"
+            );
+        }
+    }
+
+    #[test]
+    fn token_does_not_hold_unknown_luid() {
+        let token = open_current_process_token();
+        assert!(token.is_ok(), "should open current process token");
+        if let Ok(tok) = token {
+            let unknown = LUID {
+                LowPart: u32::MAX,
+                HighPart: i32::MAX,
+            };
+            assert!(
+                matches!(token_has_privilege(&tok, unknown), Ok(false)),
+                "no privilege has the all-ones LUID"
+            );
+        }
+    }
+
+    /// `TOKEN_PRIVILEGES` bytes: a `u32` count, then 12-byte entries. The count
+    /// sits in the low half of the first `u64` (Windows is little-endian) and
+    /// the first entry's `LowPart` in the high half.
+    fn privileges_buffer(count: u32, first_low_part: u32) -> Vec<u64> {
+        vec![u64::from(first_low_part) << 32 | u64::from(count), 0, 0, 0]
+    }
+
+    #[test]
+    fn entries_read_when_count_fits_exactly() {
+        // 4-byte count + 2 entries of 12 bytes = 28 bytes.
+        let result = privilege_entries_from_buffer(&privileges_buffer(2, 7), 28);
+        assert!(result.is_ok(), "two entries fit in 28 bytes: {result:?}");
+        if let Ok(entries) = result {
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries.first().map(|e| e.Luid.LowPart), Some(7));
+        }
+    }
+
+    #[test]
+    fn entries_rejected_when_count_exceeds_length() {
+        for (count, byte_len) in [(3, 28), (u32::MAX, 28), (1, 15), (0, 3), (1, 40)] {
+            let result = privilege_entries_from_buffer(&privileges_buffer(count, 0), byte_len);
+            assert!(
+                matches!(result, Err(TokenPrivilegeError::QueryFailed(_))),
+                "count {count} in {byte_len} bytes should be rejected, got: {result:?}"
             );
         }
     }

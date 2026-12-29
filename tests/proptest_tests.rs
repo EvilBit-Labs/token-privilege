@@ -29,17 +29,6 @@ fn privilege_name_strategy() -> impl Strategy<Value = String> {
 
 proptest! {
     #[test]
-    fn is_privilege_enabled_never_panics(name in privilege_name_strategy()) {
-        // Must return Ok or Err, never panic
-        let _result = token_privilege::is_privilege_enabled(&name);
-    }
-
-    #[test]
-    fn has_privilege_never_panics(name in privilege_name_strategy()) {
-        let _result = token_privilege::has_privilege(&name);
-    }
-
-    #[test]
     fn is_privilege_enabled_returns_result(name in privilege_name_strategy()) {
         let result = token_privilege::is_privilege_enabled(&name);
         // On non-Windows, must always be UnsupportedPlatform
@@ -51,11 +40,11 @@ proptest! {
         // On Windows, must be Ok(bool) or an expected error variant
         #[cfg(target_os = "windows")]
         match result {
-            Ok(_)
-            | Err(
-                token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }
-                | token_privilege::TokenPrivilegeError::LookupFailed { .. },
-            ) => {}
+            Err(token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }) => {}
+            other if name.contains('\0') => {
+                prop_assert!(false, "name with NUL must be invalid, got: {other:?}");
+            }
+            Ok(_) | Err(token_privilege::TokenPrivilegeError::LookupFailed { .. }) => {}
             Err(other) => prop_assert!(false, "unexpected error variant: {other}"),
         }
     }
@@ -71,11 +60,11 @@ proptest! {
         // On Windows, must be Ok(bool) or an expected error variant
         #[cfg(target_os = "windows")]
         match result {
-            Ok(_)
-            | Err(
-                token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }
-                | token_privilege::TokenPrivilegeError::LookupFailed { .. },
-            ) => {}
+            Err(token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. }) => {}
+            other if name.contains('\0') => {
+                prop_assert!(false, "name with NUL must be invalid, got: {other:?}");
+            }
+            Ok(_) | Err(token_privilege::TokenPrivilegeError::LookupFailed { .. }) => {}
             Err(other) => prop_assert!(false, "unexpected error variant: {other}"),
         }
     }

@@ -71,7 +71,7 @@ The `release-plz-pr` job analyzes commits since the last release, determines the
 
 The `release-plz-release` job detects when the version in `Cargo.toml` has been bumped and:
 
-- Creates a GitHub release with the changelog
+- Creates the git tag (GitHub releases are not created automatically)
 - Publishes the crate to [crates.io](https://crates.io/crates/token-privilege)
 
 ## CI Pipeline
@@ -90,15 +90,10 @@ All checks must pass before a PR can be merged.
 
 For local testing and verification:
 
-| Command                     | Description                                 |
-| --------------------------- | ------------------------------------------- |
-| `just release-dry-run`      | Simulate a release without publishing.      |
-| `just release`              | Perform the release (requires credentials). |
-| `just release-patch`        | Release a patch version.                    |
-| `just release-minor`        | Release a minor version.                    |
-| `just release-major`        | Release a major version.                    |
-| `just changelog`            | Generate the full changelog.                |
-| `just changelog-unreleased` | Generate changelog for unreleased changes.  |
+| Command                     | Description                                |
+| --------------------------- | ------------------------------------------ |
+| `just changelog`            | Generate the full changelog.               |
+| `just changelog-unreleased` | Generate changelog for unreleased changes. |
 
 ## Changelog
 

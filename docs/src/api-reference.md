@@ -74,7 +74,7 @@ pub fn has_privilege(privilege_name: &str) -> Result<bool, TokenPrivilegeError>
 
 Check if a specific named privilege is **present** on the current process token, regardless of whether it is currently enabled.
 
-This function enumerates all token privileges and checks whether the named privilege appears in the list.
+This function resolves the name to its LUID and checks whether the token holds that LUID. Names match without regard to case, as they do in Windows. A name containing a NUL character is rejected as invalid.
 
 **Arguments:**
 

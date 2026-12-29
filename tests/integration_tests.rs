@@ -98,6 +98,47 @@ mod windows_tests {
     }
 
     #[test]
+    fn privilege_name_case_does_not_change_the_answer() {
+        for name in [
+            "SeChangeNotifyPrivilege",
+            "sechangenotifyprivilege",
+            "SECHANGENOTIFYPRIVILEGE",
+        ] {
+            let held = token_privilege::has_privilege(name);
+            let enabled = token_privilege::is_privilege_enabled(name);
+            assert!(
+                matches!(held, Ok(true)),
+                "has_privilege({name}) should be Ok(true), got: {held:?}"
+            );
+            assert!(
+                matches!(enabled, Ok(true)),
+                "is_privilege_enabled({name}) should be Ok(true), got: {enabled:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn privilege_name_with_nul_is_invalid() {
+        let enabled = token_privilege::is_privilege_enabled("SeChangeNotifyPrivilege\0junk");
+        assert!(
+            matches!(
+                enabled,
+                Err(token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. })
+            ),
+            "is_privilege_enabled should reject a name with NUL, got: {enabled:?}"
+        );
+
+        let held = token_privilege::has_privilege("SeChangeNotifyPrivilege\0");
+        assert!(
+            matches!(
+                held,
+                Err(token_privilege::TokenPrivilegeError::InvalidPrivilegeName { .. })
+            ),
+            "has_privilege should reject a name with NUL, got: {held:?}"
+        );
+    }
+
+    #[test]
     fn empty_privilege_name_returns_error() {
         let result = token_privilege::is_privilege_enabled("");
         assert!(result.is_err(), "empty string should fail");
