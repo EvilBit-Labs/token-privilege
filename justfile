@@ -3,8 +3,8 @@
 
 set windows-shell := ["powershell.exe", "-c"]
 set shell := ["bash", "-c"]
-set dotenv-load := true
-set ignore-comments := true
+set dotenv-load
+set ignore-comments
 
 # Use mise to manage all dev tools
 # See mise.toml for tool versions
