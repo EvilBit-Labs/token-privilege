@@ -9,9 +9,11 @@ use crate::ffi;
 /// # Arguments
 ///
 /// * `privilege_name` — The Windows privilege name (e.g., `"SeDebugPrivilege"`).
+///   Use constants from the [`privileges`](crate::privileges) module.
 ///
 /// # Errors
 ///
+/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
 /// Returns an error if the process token cannot be opened, the privilege name
 /// is invalid, or the privilege check fails.
 pub fn is_privilege_enabled(privilege_name: &str) -> Result<bool, TokenPrivilegeError> {
@@ -25,6 +27,7 @@ pub fn is_privilege_enabled(privilege_name: &str) -> Result<bool, TokenPrivilege
 ///
 /// # Errors
 ///
+/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
 /// Returns an error if the process token cannot be opened or the privilege
 /// name is invalid.
 pub fn has_privilege(privilege_name: &str) -> Result<bool, TokenPrivilegeError> {
@@ -40,6 +43,7 @@ pub fn has_privilege(privilege_name: &str) -> Result<bool, TokenPrivilegeError> 
 ///
 /// # Errors
 ///
+/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
 /// Returns an error if the process token cannot be opened or privileges
 /// cannot be enumerated.
 pub fn enumerate_privileges() -> Result<Vec<PrivilegeInfo>, TokenPrivilegeError> {

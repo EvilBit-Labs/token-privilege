@@ -5,10 +5,12 @@ use crate::ffi;
 
 /// Check if the current process is running with elevated (Administrator) privileges.
 ///
-/// Returns `true` if the process token indicates elevation.
+/// Returns `true` if the process token's `TokenIsElevated` field is nonzero,
+/// indicating the process is running elevated (typically via UAC).
 ///
 /// # Errors
 ///
+/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
 /// Returns an error if the process token cannot be opened or queried.
 pub fn is_elevated() -> Result<bool, TokenPrivilegeError> {
     let token = ffi::open_current_process_token()?;

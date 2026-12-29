@@ -111,63 +111,10 @@ pub mod privileges {
     pub const SE_REMOTE_SHUTDOWN: &str = "SeRemoteShutdownPrivilege";
 }
 
-// ─── Windows implementation (delegates to domain modules) ───
-
-/// Check if the current process is running with elevated (Administrator) privileges.
-///
-/// Returns `true` if the process token's `TokenIsElevated` field is nonzero,
-/// indicating the process is running elevated (typically via UAC).
-///
-/// # Errors
-///
-/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
-/// Returns an error if the process token cannot be opened or queried.
 #[cfg(target_os = "windows")]
-pub fn is_elevated() -> Result<bool, TokenPrivilegeError> {
-    elevation::is_elevated()
-}
-
-/// Check if a specific named privilege is present and enabled on the current process token.
-///
-/// # Arguments
-///
-/// * `privilege_name` — The Windows privilege name (e.g., `"SeDebugPrivilege"`).
-///   Use constants from the [`privileges`] module.
-///
-/// # Errors
-///
-/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
-/// Returns an error if the privilege name is invalid or the check fails.
+pub use elevation::is_elevated;
 #[cfg(target_os = "windows")]
-pub fn is_privilege_enabled(privilege_name: &str) -> Result<bool, TokenPrivilegeError> {
-    privilege::is_privilege_enabled(privilege_name)
-}
-
-/// Check if a specific named privilege is present on the current process token,
-/// regardless of whether it is currently enabled.
-///
-/// # Errors
-///
-/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
-/// Returns an error if the privilege name is invalid.
-#[cfg(target_os = "windows")]
-pub fn has_privilege(privilege_name: &str) -> Result<bool, TokenPrivilegeError> {
-    privilege::has_privilege(privilege_name)
-}
-
-/// Enumerate all privileges on the current process token.
-///
-/// Returns a list of [`PrivilegeInfo`] describing each privilege, its name,
-/// and its current status.
-///
-/// # Errors
-///
-/// Returns [`TokenPrivilegeError::UnsupportedPlatform`] on non-Windows.
-/// Returns an error if the process token cannot be opened or enumerated.
-#[cfg(target_os = "windows")]
-pub fn enumerate_privileges() -> Result<Vec<PrivilegeInfo>, TokenPrivilegeError> {
-    privilege::enumerate_privileges()
-}
+pub use privilege::{enumerate_privileges, has_privilege, is_privilege_enabled};
 
 // ─── Non-Windows stubs ───
 
@@ -231,42 +178,4 @@ pub const fn has_privilege(_privilege_name: &str) -> Result<bool, TokenPrivilege
 #[cfg(not(target_os = "windows"))]
 pub const fn enumerate_privileges() -> Result<Vec<PrivilegeInfo>, TokenPrivilegeError> {
     Err(TokenPrivilegeError::UnsupportedPlatform)
-}
-
-#[cfg(not(target_os = "windows"))]
-#[cfg(test)]
-mod stub_tests {
-    use super::*;
-
-    #[test]
-    fn is_elevated_returns_unsupported() {
-        assert!(matches!(
-            is_elevated(),
-            Err(TokenPrivilegeError::UnsupportedPlatform)
-        ));
-    }
-
-    #[test]
-    fn is_privilege_enabled_returns_unsupported() {
-        assert!(matches!(
-            is_privilege_enabled("SeDebugPrivilege"),
-            Err(TokenPrivilegeError::UnsupportedPlatform)
-        ));
-    }
-
-    #[test]
-    fn has_privilege_returns_unsupported() {
-        assert!(matches!(
-            has_privilege("SeDebugPrivilege"),
-            Err(TokenPrivilegeError::UnsupportedPlatform)
-        ));
-    }
-
-    #[test]
-    fn enumerate_privileges_returns_unsupported() {
-        assert!(matches!(
-            enumerate_privileges(),
-            Err(TokenPrivilegeError::UnsupportedPlatform)
-        ));
-    }
 }

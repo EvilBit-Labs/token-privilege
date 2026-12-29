@@ -29,17 +29,6 @@ fn privilege_name_strategy() -> impl Strategy<Value = String> {
 
 proptest! {
     #[test]
-    fn is_privilege_enabled_never_panics(name in privilege_name_strategy()) {
-        // Must return Ok or Err, never panic
-        let _result = token_privilege::is_privilege_enabled(&name);
-    }
-
-    #[test]
-    fn has_privilege_never_panics(name in privilege_name_strategy()) {
-        let _result = token_privilege::has_privilege(&name);
-    }
-
-    #[test]
     fn is_privilege_enabled_returns_result(name in privilege_name_strategy()) {
         let result = token_privilege::is_privilege_enabled(&name);
         // On non-Windows, must always be UnsupportedPlatform

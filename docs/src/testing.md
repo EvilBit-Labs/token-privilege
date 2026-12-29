@@ -32,22 +32,7 @@ Each source module has `#[cfg(test)] mod tests` at the bottom with unit tests fo
 
 ### Stub Tests
 
-`lib.rs` contains stub tests gated with `#[cfg(not(target_os = "windows"))]` that verify all public functions return `Err(TokenPrivilegeError::UnsupportedPlatform)` on non-Windows platforms:
-
-```rust,ignore
-#[cfg(not(target_os = "windows"))]
-#[cfg(test)]
-mod stub_tests {
-    #[test]
-    fn is_elevated_returns_unsupported() { /* ... */ }
-    #[test]
-    fn is_privilege_enabled_returns_unsupported() { /* ... */ }
-    #[test]
-    fn has_privilege_returns_unsupported() { /* ... */ }
-    #[test]
-    fn enumerate_privileges_returns_unsupported() { /* ... */ }
-}
-```
+`tests/integration_tests.rs` contains stub tests gated with `#[cfg(not(target_os = "windows"))]` that verify all public functions return `Err(TokenPrivilegeError::UnsupportedPlatform)` on non-Windows platforms.
 
 ### Platform-Gated Tests
 
