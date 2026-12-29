@@ -1,6 +1,6 @@
 [package]
 name = "token-privilege"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 authors = [
     "UncleSp1d3r <unclesp1d3r@evilbitlabs.io>",
